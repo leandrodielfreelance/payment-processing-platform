@@ -1,6 +1,7 @@
 package com.example.demo.consumer;
 
 import com.example.demo.model.PaymentEvent;
+import com.example.demo.producer.PaymentEventProducer;
 import com.example.demo.repository.PaymentEventRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,14 +16,18 @@ import java.util.Random;
 @Service
 public class PaymentEventConsumer {
 
+    private final PaymentEventProducer paymentEventProducer;
     private final PaymentEventRepository paymentEventRepository;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Random random = new Random();
 
-    public PaymentEventConsumer(PaymentEventRepository paymentEventRepository, JdbcTemplate jdbcTemplate) {
+    public PaymentEventConsumer(PaymentEventRepository paymentEventRepository,
+            JdbcTemplate jdbcTemplate,
+            PaymentEventProducer paymentEventProducer) {
         this.paymentEventRepository = paymentEventRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.paymentEventProducer = paymentEventProducer;
     }
 
     @KafkaListener(topics = "order.created", groupId = "payment-group")
@@ -57,7 +62,12 @@ public class PaymentEventConsumer {
             // ACTUALIZAR la orden en la base de datos
             String sql = "UPDATE orders SET status = ? WHERE id = ?";
             int updated = jdbcTemplate.update(sql, paymentStatus, orderId);
-
+            // Cambiar de "event" a "paymentEvent"
+            String paymentEvent = String.format(
+                    "{\"orderId\":%d,\"status\":\"%s\"}",
+                    orderId, paymentStatus);
+            paymentEventProducer.sendPaymentCompleted(paymentEvent);
+            System.out.println("📤 Payment completed event published for order " + orderId);
             if (updated > 0) {
                 System.out.println("✅ Order " + orderId + " updated to " + paymentStatus);
             } else {
